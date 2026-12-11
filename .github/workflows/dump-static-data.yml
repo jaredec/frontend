@@ -34,6 +34,14 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/dump-scorigami-data.js
 
+      - name: Rebuild this season's Closest to Scorigami cards
+        # Uses the grid data just dumped plus the public MLB API (no database).
+        # A failure here shouldn't block committing the grid data.
+        continue-on-error: true
+        env:
+          JITI_ALIAS: '{"@/":"${{ github.workspace }}/"}'
+        run: npx jiti scripts/build-closest.ts "$(TZ=America/New_York date +%Y)"
+
       - name: Commit and push if changed
         run: |
           git config user.name  "github-actions[bot]"
