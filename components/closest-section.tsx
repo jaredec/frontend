@@ -77,7 +77,9 @@ export default function ClosestSection({ data, className = "" }: { data: Closest
   const pick = (value: string) => {
     const y = Number(value);
     setYear(y);
-    loadSeason(y).then((games) => setShown((cur) => (y === cur.year ? cur : { year: y, games })));
+    loadSeason(y)
+      .then((games) => setShown((cur) => (y === cur.year ? cur : { year: y, games })))
+      .catch(() => setYear(shown.year));
   };
 
   return (
