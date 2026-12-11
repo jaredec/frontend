@@ -10,6 +10,8 @@ import ScorigamiHeatmap from "@/components/scorigami-heatmap";
 import PageFooter from "@/components/page-footer";
 import SiteHeader from "@/components/site-header";
 import V2About from "@/components/v2-about";
+import ClosestSection, { SHOW_CLOSEST } from "@/components/closest-section";
+import type { ClosestData } from "@/lib/closest-games";
 import type { AllTimeTotals } from "@/lib/unique-scores";
 import {
   TEAM_NAMES,
@@ -292,9 +294,11 @@ interface ScorigamiPageProps {
   variant?: "default" | "single" | "classic";
   /** All-time totals for the About copy (computed at build time). */
   allTimeTotals?: AllTimeTotals | null;
+  /** Games that came closest to a scorigami, shown under the grid (read at build time). */
+  closest?: ClosestData | null;
 }
 
-export default function ScorigamiPage({ initialClub = "ALL", variant = "single", allTimeTotals }: ScorigamiPageProps) {
+export default function ScorigamiPage({ initialClub = "ALL", variant = "single", allTimeTotals, closest }: ScorigamiPageProps) {
   const light = variant !== "default";
   const classic = variant === "classic";
   const [scorigamiType, setScorigamiType] = useState<ScorigamiType>("traditional");
@@ -835,6 +839,10 @@ export default function ScorigamiPage({ initialClub = "ALL", variant = "single",
           )}
         </div>
       </main>
+
+      {classic && closest && SHOW_CLOSEST && (
+        <ClosestSection className={CLASSIC_PAGE_CLS} data={closest} />
+      )}
 
       {light && <V2About className={classic ? CLASSIC_PAGE_CLS : undefined} totals={allTimeTotals} />}
 
