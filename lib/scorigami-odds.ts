@@ -57,7 +57,7 @@ export interface GameState {
 
 function runDist(inning: number, home: boolean, margin: number): number[] {
   const m = ODDS_MODEL;
-  const c = Math.min(inning, m.inningCats);
+  const c = Math.max(1, Math.min(Math.trunc(inning), m.inningCats));
   const d = Math.max(-m.diffRange, Math.min(m.diffRange, margin));
   return m.table[c - 1][home ? 1 : 0][d + m.diffRange];
 }
@@ -67,7 +67,8 @@ function runDist(inning: number, home: boolean, margin: number): number[] {
 // runs score, so the mean matches the RE24 expectation for the base-out state.
 function partialDist(fresh: number[], outs: number, bases: number): number[] {
   if (outs >= 3) return [1];
-  const factor = RE24[bases][outs] / RE24[0][0];
+  const o = Math.max(0, Math.min(2, Math.trunc(outs)));
+  const factor = RE24[bases & 7][o] / RE24[0][0];
   const pZero = fresh[0];
   const scale = Math.min(factor, 1 / (1 - pZero));
   return fresh.map((p, k) => (k === 0 ? 1 - scale * (1 - pZero) : p * scale));
@@ -92,7 +93,7 @@ export function simulateFinal(start: GameState): Float64Array {
 
   let state = new Float64Array(MAX_SCORE * MAX_SCORE);
   state[cell(start.away, start.home)] = 1;
-  let inning = start.inning;
+  let inning = Math.max(1, Math.trunc(start.inning));
   let half: Half = start.half;
   let first = true;
   let live = true;

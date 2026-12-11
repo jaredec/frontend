@@ -53,17 +53,21 @@ async function season(year: number): Promise<ClosestGame[]> {
   // The static data only knows each score's last date per season, so build the
   // season's "already happened" set game by game.
   const seen = getEverSet(`${year}-01-01`);
+  const seenGames = new Set<number>();
   const pool: Candidate[] = [];
   for (const day of days) {
     const everSet = new Set(seen);
     for (const g of day.games.filter(isFranchiseGame).sort((a, b) => a.gameDate.localeCompare(b.gameDate))) {
-      if (phaseOf(g) !== "final" || !g.linescore) continue;
+      // Suspended games appear on both start and completion dates; skip the
+      // earlier entry (which carries resumeDate) and dedupe by gamePk.
+      if (phaseOf(g) !== "final" || !g.linescore || g.resumeDate || seenGames.has(g.gamePk)) continue;
+      seenGames.add(g.gamePk);
       const away = g.linescore.teams?.away?.runs ?? 0;
       const home = g.linescore.teams?.home?.runs ?? 0;
       const pk = pairKey(away, home);
       const scorigami = !seen.has(pk);
       seen.add(pk);
-      pool.push({ g, date: day.date, everSet, scorigami, runs: away + home, peak: scorigami ? 1 : estimatePeak(g.linescore, everSet) });
+      pool.push({ g, date: g.officialDate ?? day.date, everSet, scorigami, runs: away + home, peak: scorigami ? 1 : estimatePeak(g.linescore, everSet) });
     }
   }
 

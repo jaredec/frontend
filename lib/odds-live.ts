@@ -75,6 +75,8 @@ export type ApiGame = {
   gamePk: number;
   gameType: string;
   gameDate: string;
+  officialDate?: string;
+  resumeDate?: string;
   status: { abstractGameState: string; codedGameState: string; detailedState: string };
   teams: {
     away: { team: { id: number; name: string }; score?: number };

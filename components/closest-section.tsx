@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Select from "@radix-ui/react-select";
 import { ChevronDown } from "lucide-react";
 import { CHART_FLOOR, Sparkline } from "@/components/sparkline";
@@ -27,7 +27,10 @@ const seasons = new Map<number, Promise<ClosestGame[]>>();
 function loadSeason(year: number): Promise<ClosestGame[]> {
   let p = seasons.get(year);
   if (!p) {
-    p = fetch(`/scorigami-data/closest/${year}.json`).then((r) => (r.ok ? r.json() : []));
+    p = fetch(`/scorigami-data/closest/${year}.json`).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    });
     p.catch(() => seasons.delete(year));
     seasons.set(year, p);
   }
@@ -73,13 +76,28 @@ function GameCard({ g }: { g: ClosestGame }) {
 export default function ClosestSection({ data, className = "" }: { data: ClosestData; className?: string }) {
   const [year, setYear] = useState(data.year);
   const [shown, setShown] = useState({ year: data.year, games: data.games });
+  const reqYear = useRef(data.year);
+  const shownYear = useRef(data.year);
+
+  useEffect(() => {
+    if (!seasons.has(data.year)) seasons.set(data.year, Promise.resolve(data.games));
+  }, [data]);
 
   const pick = (value: string) => {
     const y = Number(value);
+    reqYear.current = y;
     setYear(y);
     loadSeason(y)
-      .then((games) => setShown((cur) => (y === cur.year ? cur : { year: y, games })))
-      .catch(() => setYear(shown.year));
+      .then((games) => {
+        if (reqYear.current !== y) return;
+        shownYear.current = y;
+        setShown((cur) => (y === cur.year ? cur : { year: y, games }));
+      })
+      .catch(() => {
+        if (reqYear.current !== y) return;
+        reqYear.current = shownYear.current;
+        setYear(shownYear.current);
+      });
   };
 
   return (

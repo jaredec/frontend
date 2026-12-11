@@ -52,6 +52,7 @@ export function Sparkline({ points, scaleMax, awayCode, homeCode, scorigami }: {
 
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
+    if (r.width <= 0) return;
     const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
     setHover(xs.reduce((best, v, i) => (Math.abs(v - f) < Math.abs(xs[best] - f) ? i : best), 0));
   };
@@ -88,10 +89,12 @@ export function Sparkline({ points, scaleMax, awayCode, homeCode, scorigami }: {
             fill="none" style={{ stroke: BLUE }} strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke"
           />
         </svg>
-        <span
-          className="absolute size-1.5 -ml-[3px] -mt-[3px] rounded-full pointer-events-none"
-          style={{ left: `${(x(active) / W) * 100}%`, top: `${(y(pt.p) / H) * 100}%`, backgroundColor: ACCENT }}
-        />
+        {hover !== null && (
+          <span
+            className="absolute size-1.5 -ml-[3px] -mt-[3px] rounded-full pointer-events-none"
+            style={{ left: `${(x(hover) / W) * 100}%`, top: `${(y(pt.p) / H) * 100}%`, backgroundColor: ACCENT }}
+          />
+        )}
       </div>
     </div>
   );
