@@ -234,3 +234,39 @@ export function scorigamiOdds(start: GameState, everSet: Set<string>): Scorigami
   top.sort((x, y) => y.probability - x.probability);
   return { scorigami, mostLikely: top[0] ?? null, top: top.slice(0, 5) };
 }
+
+export interface LiveOdds {
+  scorigami: number;
+  franchisigami: number;
+  mostLikelyScorigami: ScoreChance | null;
+}
+
+/**
+ * The X bot's in-game odds: P(new score for MLB) and P(new score for either
+ * franchise), from one simulation. Same shape as calculateScoreProbabilities
+ * in scorigami-probability.ts, which this replaces.
+ */
+export function liveOdds(
+  start: GameState,
+  everSet: Set<string>,
+  awayFranchiseSet: Set<string>,
+  homeFranchiseSet: Set<string>
+): LiveOdds {
+  const byPair = new Map<string, number>();
+  let franchisigami = 0;
+  for (const { away, home, p } of finalScores(simulateFinal(start))) {
+    const pk = pairKey(away, home);
+    if (!everSet.has(pk)) byPair.set(pk, (byPair.get(pk) ?? 0) + p);
+    if (!awayFranchiseSet.has(pk) || !homeFranchiseSet.has(pk)) franchisigami += p;
+  }
+  let scorigami = 0;
+  let mostLikelyScorigami: ScoreChance | null = null;
+  for (const [pk, p] of byPair) {
+    scorigami += p;
+    if (!mostLikelyScorigami || p > mostLikelyScorigami.probability) {
+      const [win, lose] = pk.split("-").map(Number);
+      mostLikelyScorigami = { win, lose, probability: p };
+    }
+  }
+  return { scorigami, franchisigami, mostLikelyScorigami };
+}

@@ -2,12 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import TwitterApi from 'twitter-api-v2';
 import { pool } from '@/lib/db';
-import {
-  calculateScoreProbabilities,
-  lambdasFor,
-  formatPct,
-  articleForPct,
-} from '@/lib/scorigami-probability';
+import { formatPct, articleForPct } from '@/lib/scorigami-probability';
+import { liveOdds, type GameState } from '@/lib/scorigami-odds';
+import { liveState } from '@/lib/odds-live';
 
 const TEAM_NAME_SHORTENER_MAP: { [key: string]: string } = {
   'Chicago White Sox': 'White Sox',
@@ -318,12 +315,14 @@ interface GameSnapshot {
   inning: number | null;
   inningState: string | null;
   inningOrdinal: string | null;
+  /** Inning, outs and runners for the odds model; null without a linescore. */
+  state: GameState | null;
 }
 
 async function fetchGameSnapshot(gamePk: number): Promise<GameSnapshot> {
   const empty: GameSnapshot = {
     endedAt: null, abstractGameState: null, awayScore: null, homeScore: null,
-    inning: null, inningState: null, inningOrdinal: null,
+    inning: null, inningState: null, inningOrdinal: null, state: null,
   };
   try {
     const res = await fetch(`https://statsapi.mlb.com/api/v1.1/game/${gamePk}/feed/live`, { cache: 'no-store' });
@@ -355,6 +354,7 @@ async function fetchGameSnapshot(gamePk: number): Promise<GameSnapshot> {
       inning: typeof linescore?.currentInning === 'number' ? linescore.currentInning : null,
       inningState: linescore?.inningState ?? null,
       inningOrdinal: linescore?.currentInningOrdinal ?? null,
+      state: linescore && awayScore !== null && homeScore !== null ? liveState(linescore, awayScore, homeScore) : null,
     };
   } catch {
     return empty;
@@ -925,8 +925,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   for (const g of liveCandidates) {
     try {
       const snapshot = await fetchGameSnapshot(g.gamePk);
-      const { inning, inningState, inningOrdinal, awayScore, homeScore } = snapshot;
-      if (inning === null || awayScore === null || homeScore === null || !inningState) continue;
+      const { inning, inningState, inningOrdinal, awayScore, homeScore, state } = snapshot;
+      if (inning === null || awayScore === null || homeScore === null || !inningState || !state) continue;
       const inWindow =
         inning >= 4 &&
         (inning <= 8 ||
@@ -980,14 +980,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       ]);
       const toSet = (rows: { w: number; l: number }[]) => new Set(rows.map((r) => `${r.w}-${r.l}`));
 
-      const lambdas = lambdasFor(inning, inningState, homeScore > awayScore);
-      const prob = calculateScoreProbabilities({
-        awayScore, homeScore,
-        awayLambda: lambdas.away, homeLambda: lambdas.home,
-        everSet: toSet(everRes.rows),
-        awayFranchiseSet: toSet(awayRes.rows),
-        homeFranchiseSet: toSet(homeRes.rows),
-      });
+      const prob = liveOdds(state, toSet(everRes.rows), toSet(awayRes.rows), toSet(homeRes.rows));
 
       // No reachable scorigami at all (e.g. a leading home team frozen on a
       // score whose every continuation has happened) — the story is over.

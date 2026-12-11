@@ -112,7 +112,8 @@ export function phaseOf(g: ApiGame): GamePhase {
   return "scheduled";
 }
 
-function liveState(ls: ApiLinescore, away: number, home: number): GameState {
+/** The game state a live linescore describes, moving past a finished half-inning. */
+export function liveState(ls: ApiLinescore, away: number, home: number): GameState {
   const inning = ls.currentInning ?? 1;
   const st = (ls.inningState ?? "Top").toLowerCase();
   const outs = ls.outs ?? 0;
