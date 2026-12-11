@@ -59,6 +59,9 @@ export function Sparkline({ points, scaleMax, awayCode, homeCode, scorigami }: {
 
   return (
     <div className="@container mt-2.5">
+      <div className="text-[11.5px] font-medium leading-4 mb-0.5" style={{ color: MUTED }}>
+        {hover === null ? "Peak scorigami odds:" : "Scorigami odds:"}
+      </div>
       {/* At rest this shows the peak; narrow charts put the score on its own line. */}
       <div className="text-[12px] h-8 @min-[14rem]:h-4 tabular-nums" style={{ color: MUTED }}>
         <div className="flex justify-between gap-2">
