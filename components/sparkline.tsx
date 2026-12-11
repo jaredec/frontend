@@ -59,22 +59,22 @@ export function Sparkline({ points, scaleMax, awayCode, homeCode, scorigami }: {
 
   return (
     <div className="@container mt-2.5">
-      <div className="text-[11.5px] font-medium leading-4 mb-0.5" style={{ color: MUTED }}>
-        {hover === null ? "Peak scorigami odds:" : "Scorigami odds:"}
-      </div>
       {/* At rest this shows the peak; narrow charts put the score on its own line. */}
-      <div className="text-[12px] h-8 @min-[14rem]:h-4 tabular-nums" style={{ color: MUTED }}>
-        <div className="flex justify-between gap-2">
-          <span className="flex items-center gap-1.5 min-w-0">
-            <span className="truncate">
-              {hover === null && scorigami ? <span style={{ color: GREEN, fontWeight: 600 }}>Scorigami!</span> : pt.label}
-              <span className="hidden @min-[14rem]:inline"> · {score}</span>
-            </span>
-            {pt.bases !== undefined && <BaseDiamond bases={pt.bases} />}
-          </span>
+      <div className="text-[12px] tabular-nums" style={{ color: MUTED }}>
+        <div className="flex justify-between gap-2 leading-4 mb-0.5">
+          <span className="truncate">{hover === null ? "Peak scorigami odds" : "Scorigami odds"}</span>
           <span className="flex-none" style={{ color: INK, fontWeight: 600 }}>{formatPct(pt.p)}</span>
         </div>
-        <div className="truncate @min-[14rem]:hidden">{score}</div>
+        <div className="h-8 @min-[14rem]:h-4">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="flex-none">
+              {hover === null && scorigami ? <span style={{ color: GREEN, fontWeight: 600 }}>Scorigami!</span> : pt.label}
+            </span>
+            {pt.bases !== undefined && <BaseDiamond bases={pt.bases} />}
+            <span className="hidden @min-[14rem]:inline truncate">· {score}</span>
+          </div>
+          <div className="truncate @min-[14rem]:hidden">{score}</div>
+        </div>
       </div>
       <div
         className="relative mt-1 cursor-crosshair touch-none"
