@@ -51,7 +51,7 @@ export async function rateLimited(ipHash: string, clientHash: string): Promise<R
     }>(
       `WITH recent AS (
          SELECT ip_hash, client_hash, created_at,
-           created_at > now() - interval '1 hour' AND status IN ('answered', 'unverified') AS counts_hourly
+           created_at > now() - interval '1 hour' AND status IN ('answered', 'unverified', 'unanswered') AS counts_hourly
          FROM ask_log
          WHERE created_at > now() - interval '24 hours' AND status <> 'rate_limited'
        )
@@ -81,7 +81,7 @@ export interface AskLogEntry {
   question: string;
   /** Questions asked earlier in the same chat. */
   historyTurns: number;
-  status: "answered" | "unverified" | "error" | "rate_limited";
+  status: "answered" | "unverified" | "unanswered" | "error" | "rate_limited";
   answer?: string;
   draft?: string;
   unverified?: string[];

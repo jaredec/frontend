@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
       status: result.status,
       answer: result.answer,
       games: result.games,
-      steps: result.steps,
+      steps: result.steps.map((s) => ({ ...s, message: undefined })),
     });
   } catch (err) {
     console.error("[ask] failed:", err);

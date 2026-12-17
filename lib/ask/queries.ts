@@ -85,6 +85,7 @@ interface GameRow {
   game_type: string;
   venue_name: string | null;
   innings: number;
+  is_negro_league: boolean;
   source: string | null;
   box_url: string | null;
   home_team: string;
@@ -126,7 +127,7 @@ function gamesSql(f: Filters, params: unknown[], { everyTeam = false } = {}): st
   if (f.max_innings) where.push(`innings <= ${p(f.max_innings)}`);
 
   // gid: Retrosheet ids exceed 2^53, so they must cross into JS as text.
-  const cols = `game_id, game_id::text AS gid, date, to_char(date, 'YYYY-MM-DD') AS d, game_type, venue_name, innings, source, box_url,
+  const cols = `game_id, game_id::text AS gid, date, to_char(date, 'YYYY-MM-DD') AS d, game_type, venue_name, innings, is_negro_league, source, box_url,
     home_team, home_team_id, visitor_team_id`;
 
   if (!f.team_ids?.length && !everyTeam) {
@@ -191,6 +192,7 @@ function toGame(r: GameRow, sink?: GameSink) {
     ballpark: r.venue_name,
     ...(r.innings !== 9 && { innings: r.innings }),
     ...(ROUND_NAMES[r.game_type] && { round: ROUND_NAMES[r.game_type] }),
+    ...(r.is_negro_league && { negro_league: true }),
     ...(r.side && { team_result: tie ? "tied" : teamWon ? "won" : "lost" }),
   };
 }
@@ -282,6 +284,7 @@ export async function scoreHistory({ score_a, score_b, filters = {} }: z.infer<t
   const l = `$${params.push(lo)}`;
   const [row] = await readOnlyQuery<{
     n: number;
+    negro_league: number;
     wins: number;
     losses: number;
     first: GameRow | null;
@@ -291,6 +294,7 @@ export async function scoreHistory({ score_a, score_b, filters = {} }: z.infer<t
      m AS (SELECT * FROM g WHERE GREATEST(team_score, opp_score) = ${w} AND LEAST(team_score, opp_score) = ${l} AND ${resultSql(filters)})
      SELECT
        (SELECT count(*)::int FROM m) AS n,
+       (SELECT count(*)::int FROM m WHERE is_negro_league) AS negro_league,
        (SELECT count(*)::int FROM m WHERE team_score > opp_score) AS wins,
        (SELECT count(*)::int FROM m WHERE team_score < opp_score) AS losses,
        (SELECT row_to_json(x) FROM (SELECT * FROM m ORDER BY date, game_id LIMIT 1) x) AS first,
@@ -303,6 +307,7 @@ export async function scoreHistory({ score_a, score_b, filters = {} }: z.infer<t
   return {
     score,
     occurrences: row.n,
+    ...(filters.include_negro_leagues && { negro_league_games: row.negro_league, other_games: row.n - row.negro_league }),
     ...(hasTeam && !filters.team_result && { team_wins: row.wins, team_losses: row.losses }),
     first_game: row.first ? toGame(row.first, sink) : null,
     most_recent_games: (row.recent ?? []).map((r) => toGame(r, sink)),

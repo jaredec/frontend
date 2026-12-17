@@ -88,7 +88,7 @@ function Coverage() {
 
 type Answer = {
   id: string | null;
-  status: "answered" | "unverified";
+  status: "answered" | "unverified" | "unanswered";
   answer: string;
   games: GameLink[];
   steps: AskStep[];
