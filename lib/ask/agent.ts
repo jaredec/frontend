@@ -82,6 +82,8 @@ export interface AskResult {
 }
 
 const MAX_STEPS = 8;
+const FINAL_STEP_NUDGE =
+  "You're out of lookups. Answer the question now using only the tool results above, or say briefly what you couldn't find, without mentioning tools or lookups. Don't call any tools.";
 
 const UNVERIFIED_ANSWER =
   "I found some data but couldn't double-check every number in my answer, so I'd rather not guess. Try rephrasing, or ask something more specific.";
@@ -421,9 +423,12 @@ export async function askScorigami(history: AskTurn[]): Promise<AskResult> {
     instructions: instructions(today, latest, "run_sql" in tools),
     tools,
     stopWhen: isStepCount(MAX_STEPS),
-    // The last step must answer from what's been found instead of ending on another tool call.
-    prepareStep: ({ stepNumber }: { stepNumber: number }) =>
-      stepNumber === MAX_STEPS - 1 ? { toolChoice: "none" as const } : undefined,
+    // The last step gets no tools and is told to answer. toolChoice "none" isn't enough: Gemini
+    // sometimes calls a tool anyway, and the SDK then throws.
+    prepareStep: ({ stepNumber, messages }: { stepNumber: number; messages: ModelMessage[] }) =>
+      stepNumber === MAX_STEPS - 1
+        ? { activeTools: [], messages: [...messages, { role: "user" as const, content: FINAL_STEP_NUDGE }] }
+        : undefined,
     maxRetries: 1,
     timeout: 45_000,
   };
