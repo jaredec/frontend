@@ -19,7 +19,7 @@ const bodySchema = z.object({
       }),
     )
     .min(1)
-    .max(20),
+    .max(100),
 });
 
 function clientIp(req: NextRequest): string {
@@ -48,7 +48,8 @@ export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
 
-  const history = parsed.data.messages.slice(-MAX_TURNS);
+  const all = parsed.data.messages;
+  const history = all.slice(-MAX_TURNS);
   const last = history[history.length - 1];
   if (last.role !== "user") return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   if (last.content.length > MAX_QUESTION) {
@@ -62,7 +63,8 @@ export async function POST(req: NextRequest) {
   // Requests without a browser id (scripts) fall back to being limited per IP.
   const clientId = req.headers.get("x-ask-client");
   const clientHash = clientId && CLIENT_ID_RE.test(clientId) ? hashId(`client:${clientId}`) : ipHash;
-  const base = { ipHash, clientHash, question: last.content, historyTurns: history.length - 1 };
+  const priorQuestions = all.slice(0, -1).filter((m) => m.role === "user").length;
+  const base = { ipHash, clientHash, question: last.content, historyTurns: priorQuestions };
 
   const limit = await rateLimited(ipHash, clientHash);
   if (limit) {

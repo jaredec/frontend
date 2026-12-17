@@ -79,6 +79,8 @@ export interface AskResult {
   usage: { inputTokens: number; outputTokens: number };
 }
 
+const MAX_STEPS = 8;
+
 const UNVERIFIED_ANSWER =
   "I found some data but couldn't double-check every number in my answer, so I'd rather not guess. Try rephrasing, or ask something more specific.";
 
@@ -413,7 +415,10 @@ export async function askScorigami(history: AskTurn[]): Promise<AskResult> {
     model: resolved.model,
     instructions: instructions(today, latest, "run_sql" in tools),
     tools,
-    stopWhen: isStepCount(8),
+    stopWhen: isStepCount(MAX_STEPS),
+    // The last step must answer from what's been found instead of ending on another tool call.
+    prepareStep: ({ stepNumber }: { stepNumber: number }) =>
+      stepNumber === MAX_STEPS - 1 ? { toolChoice: "none" as const } : undefined,
     maxRetries: 1,
     timeout: 45_000,
   };

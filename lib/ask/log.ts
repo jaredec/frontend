@@ -79,6 +79,7 @@ export interface AskLogEntry {
   ipHash: string;
   clientHash: string;
   question: string;
+  /** Questions asked earlier in the same chat. */
   historyTurns: number;
   status: "answered" | "unverified" | "error" | "rate_limited";
   answer?: string;

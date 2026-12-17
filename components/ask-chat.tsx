@@ -32,6 +32,7 @@ import type { AskStep } from "@/lib/ask/agent";
 import type { GameLink } from "@/lib/ask/queries";
 
 const MAX_QUESTION = 300;
+const NO_ANSWER = "I couldn't answer that one.";
 
 const KNOWS: { icon: LucideIcon; label: string }[] = [
   { icon: Hash, label: "Final scores" },
@@ -297,6 +298,7 @@ export default function AskChat({ className = "", onClose }: { className?: strin
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
+  const [queue, setQueue] = useState<string[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -306,24 +308,21 @@ export default function AskChat({ className = "", onClose }: { className?: strin
       if (!q || pending) return;
       const thread: Turn[] = [...prior, { role: "user", text: q }];
       setTurns(thread);
-      setInput("");
       setPending(true);
 
-      const messages = thread.flatMap((t): { role: "user" | "assistant"; content: string }[] =>
+      // Unanswered questions keep a stand-in reply, so a follow-up like "try again" still knows what was asked.
+      const messages = thread.map((t): { role: "user" | "assistant"; content: string } =>
         t.role === "user"
-          ? [{ role: "user", content: t.text }]
-          : t.role === "assistant" && t.result.status === "answered"
-            ? [{ role: "assistant", content: t.result.answer }]
-            : [],
+          ? { role: "user", content: t.text }
+          : { role: "assistant", content: t.role === "assistant" && t.result.status === "answered" ? t.result.answer : NO_ANSWER },
       );
-      // An unanswered question can't sit in the history without a reply.
-      const cleaned = messages.filter((m, i) => !(m.role === "user" && messages[i + 1]?.role === "user"));
 
       try {
         const res = await fetch("/api/ask", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Ask-Client": clientId() },
-          body: JSON.stringify({ messages: cleaned }),
+          // The API takes at most 100 messages; the model only sees the last few anyway.
+          body: JSON.stringify({ messages: messages.slice(-99) }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new AskError(data.error || "Something went wrong. Please try again.", !data.limited);
@@ -339,11 +338,19 @@ export default function AskChat({ className = "", onClose }: { className?: strin
     [pending],
   );
 
+  // Questions sent while an answer is loading go out one at a time, each with the reply before it.
+  useEffect(() => {
+    if (pending || queue.length === 0) return;
+    const [next, ...rest] = queue;
+    setQueue(rest);
+    ask(next, turns);
+  }, [pending, queue, turns, ask]);
+
   useEffect(() => {
     if (turns.length) endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
     // Refocusing on touch devices would pop the keyboard over the answer.
     if (!pending && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
-  }, [turns, pending]);
+  }, [turns, pending, queue]);
 
   // Grow the textarea with its content, up to about five lines.
   useEffect(() => {
@@ -355,11 +362,16 @@ export default function AskChat({ className = "", onClose }: { className?: strin
 
   const submit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    ask(input, turns);
+    const q = input.trim().slice(0, MAX_QUESTION);
+    if (!q) return;
+    setInput("");
+    if (pending) setQueue((prev) => [...prev, q]);
+    else ask(q, turns);
   };
 
   const reset = () => {
     setTurns([]);
+    setQueue([]);
     setInput("");
   };
 
@@ -423,6 +435,14 @@ export default function AskChat({ className = "", onClose }: { className?: strin
           <div className="space-y-2.5">
             {thread}
             {pending && <Thinking />}
+            {queue.map((q, i) => (
+              <div key={`queued-${i}`} className="flex flex-col items-end pt-3">
+                <p className="max-w-[85%] rounded-[12px] rounded-br-[4px] bg-[var(--pill)] px-3 py-2 text-[14.5px] leading-snug text-[var(--pill-fg)] opacity-50">
+                  {q}
+                </p>
+                <span className="mt-1 text-[12px] text-[var(--ink-3)]">Queued</span>
+              </div>
+            ))}
           </div>
         )}
         <div ref={endRef} />
@@ -454,7 +474,7 @@ export default function AskChat({ className = "", onClose }: { className?: strin
           />
           <button
             type="submit"
-            disabled={!input.trim() || pending}
+            disabled={!input.trim()}
             aria-label="Ask"
             className="press grid size-8 flex-none place-items-center rounded-[5px] bg-[var(--pill)] text-[var(--pill-fg)] disabled:opacity-25 disabled:cursor-not-allowed"
           >
