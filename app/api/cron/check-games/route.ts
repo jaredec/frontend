@@ -317,15 +317,47 @@ interface GameSnapshot {
   inningOrdinal: string | null;
   /** Inning, outs and runners for the odds model; null without a linescore. */
   state: GameState | null;
+  impossibleWalkoff: boolean;
 }
+
+// Every feed is awaited before anything posts, so one hung request would hold
+// up every game. A timed-out game is skipped and retried next tick.
+const FEED_TIMEOUT_MS = 8_000;
+
+// MLB can briefly score every runner on a walk-off hit (Jul 24, 2026: LAA@SFG
+// read 8-6, really 7-6). Only the winning run counts unless it's a home run, so
+// any other walk-off by 2+ is a score MLB is about to correct. Games called
+// early don't count, since they can end mid-inning at any margin.
+function isImpossibleWalkoff(
+  linescore: { currentInning?: number; scheduledInnings?: number; innings?: { home?: { runs?: number } }[] } | undefined,
+  lastPlay: { result?: { eventType?: string } } | undefined,
+  awayScore: number,
+  homeScore: number,
+): boolean {
+  const lastInning = linescore?.innings?.at(-1);
+  if (!lastInning || !lastPlay) return false;
+  if ((linescore?.currentInning ?? 0) < (linescore?.scheduledInnings ?? 9)) return false;
+  const homeBeforeLastInning = homeScore - (lastInning.home?.runs ?? 0);
+  return homeScore - awayScore > 1
+    && homeBeforeLastInning <= awayScore
+    && lastPlay.result?.eventType !== 'home_run';
+}
+
+// How long to wait for that correction. After this the game posts with whatever
+// MLB says, because it would otherwise drop off today's schedule and never post.
+const WALKOFF_HOLD_MS = 60 * 60_000;
 
 async function fetchGameSnapshot(gamePk: number): Promise<GameSnapshot> {
   const empty: GameSnapshot = {
     endedAt: null, abstractGameState: null, awayScore: null, homeScore: null,
     inning: null, inningState: null, inningOrdinal: null, state: null,
+    impossibleWalkoff: false,
   };
   try {
-    const res = await fetch(`https://statsapi.mlb.com/api/v1.1/game/${gamePk}/feed/live`, { cache: 'no-store' });
+    const res = await fetch(`https://statsapi.mlb.com/api/v1.1/game/${gamePk}/feed/live`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+    });
     if (!res.ok) return empty;
     const d = await res.json();
 
@@ -355,8 +387,11 @@ async function fetchGameSnapshot(gamePk: number): Promise<GameSnapshot> {
       inningState: linescore?.inningState ?? null,
       inningOrdinal: linescore?.currentInningOrdinal ?? null,
       state: linescore && awayScore !== null && homeScore !== null ? liveState(linescore, awayScore, homeScore) : null,
+      impossibleWalkoff: awayScore !== null && homeScore !== null
+        && isImpossibleWalkoff(linescore, Array.isArray(plays) ? plays.at(-1) : undefined, awayScore, homeScore),
     };
-  } catch {
+  } catch (err) {
+    console.error(`Live feed failed for game ${gamePk}, retrying next run:`, err);
     return empty;
   }
 }
@@ -568,11 +603,30 @@ async function postTweet(twitterClient: TwitterApi, postText: string): Promise<s
   }
 }
 
+// The tweet is already out by now, so losing this row means posting it again next
+// tick. Retry before giving up. A failed tweet never gets here, so it stays
+// unrecorded and retries next tick.
+async function recordPost(sql: string, params: unknown[]): Promise<void> {
+  const delaysMs = [1_000, 2_000, 4_000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await pool.query(sql, params);
+      return;
+    } catch (err) {
+      const alreadySaved = (err as { code?: string }).code === '23505';
+      // An attempt that lost its connection may still have saved the row.
+      if (alreadySaved && attempt > 0) return;
+      if (alreadySaved || attempt === delaysMs.length) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
+    }
+  }
+}
+
 // --- MAIN HANDLER ---
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const twitterClient = new TwitterApi({
     appKey: process.env.X_APP_KEY!, appSecret: process.env.X_APP_SECRET!,
@@ -642,6 +696,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // A failed dedup check must NOT look like "never posted" — that's how a
     // duplicate tweet happens. Skip this game and retry next tick (pool throw).
     if (await hasFinalPost(game_id)) continue;
+
+    if (snapshot.impossibleWalkoff && endedAt) {
+      const minutes = Math.floor((Date.now() - new Date(endedAt).getTime()) / 60_000);
+      const score = `${away_name} ${away_score}, ${home_name} ${home_score}`;
+      if (minutes * 60_000 < WALKOFF_HOLD_MS) {
+        console.warn(`HOLDING game ${game_id} (${score}): walk-off by more than one run without a home run, ended ${minutes} min ago. Waiting for MLB to correct it.`);
+        continue;
+      }
+      console.error(`HOLD EXPIRED for game ${game_id} (${score}): MLB never corrected it in ${minutes} min, posting as is.`);
+    }
 
     const isPostseason = ['F', 'D', 'L', 'W'].includes(g.gameType);
     const winnerIsAway = away_score > home_score;
@@ -886,7 +950,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const tweetId = await postTweet(twitterClient, postText);
 
     try {
-      await pool.query(
+      await recordPost(
         `INSERT INTO posted_updates (game_id, post_type, details, score_snapshot, tweet_id, ended_at)
          VALUES ($1, 'Final', 'Final Score', $2, $3, $4)`,
         [game_id, `${away_score}-${home_score}`, tweetId, endedAt]
@@ -1021,7 +1085,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       }
 
       const tweetId = await postTweet(twitterClient, postText);
-      await pool.query(
+      await recordPost(
         `INSERT INTO posted_updates (game_id, post_type, details, score_snapshot, prob_snapshot, tweet_id)
          VALUES ($1, 'Score_Update', $2, $3, $4::jsonb, $5)`,
         [g.gamePk, details, scoreSnapshot, JSON.stringify({ s: scorigamiPct, f: franchisePct }), tweetId]
