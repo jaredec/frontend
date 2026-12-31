@@ -38,7 +38,6 @@ const formatMetaDate = (iso: string) =>
     timeZone: "UTC",
   });
 
-const CURRENT_YEAR = new Date().getFullYear();
 const MIN_YEAR = 1871;
 
 // Flip to false to immediately revert to API-only behavior.
@@ -270,8 +269,9 @@ function computeHeaderStats(
   return { totalGames, uniqueScores, wins, losses, ties, recent };
 }
 
-function yearBounds(yearly: YearlyRow[]): [number, number] {
-  if (yearly.length === 0) return [MIN_YEAR, CURRENT_YEAR];
+/** First and last year with a game. `lastYear` stands in when the view has none. */
+function yearBounds(yearly: YearlyRow[], lastYear: number): [number, number] {
+  if (yearly.length === 0) return [MIN_YEAR, lastYear];
   let min = Infinity;
   let max = -Infinity;
   for (const row of yearly) {
@@ -281,18 +281,12 @@ function yearBounds(yearly: YearlyRow[]): [number, number] {
   return [min, max];
 }
 
-function sliderSpan(yearly: YearlyRow[], gameFilter: GameFilter): [number, number] {
-  const [min, max] = yearBounds(yearly);
-  const postseason = ["playoffs", "ws", "lcs", "ds", "wc"].includes(gameFilter);
-  return [min, postseason ? max : Math.max(max, CURRENT_YEAR)];
-}
-
 export type GridSize = 36 | 51;
 
 interface ScorigamiPageProps {
   initialClub?: FranchiseCode | "ALL";
   variant?: "default" | "single" | "classic";
-  /** All-time totals for the About copy (computed at build time). */
+  /** All-time totals for the About copy, and the latest season on the site (computed at build time). */
   allTimeTotals?: AllTimeTotals | null;
   /** Games that came closest to a scorigami, shown under the grid (read at build time). */
   closest?: ClosestData | null;
@@ -301,9 +295,11 @@ interface ScorigamiPageProps {
 export default function ScorigamiPage({ initialClub = "ALL", variant = "single", allTimeTotals, closest }: ScorigamiPageProps) {
   const light = variant !== "default";
   const classic = variant === "classic";
+  // From the data, not the calendar: a new year has no games until Opening Day.
+  const lastYear = allTimeTotals?.lastYear ?? new Date().getFullYear();
   const [scorigamiType, setScorigamiType] = useState<ScorigamiType>("traditional");
   const [club, setClub] = useState<FranchiseCode | "ALL">(initialClub);
-  const [yearRange, setYearRange] = useState<[number, number]>([MIN_YEAR, CURRENT_YEAR]);
+  const [yearRange, setYearRange] = useState<[number, number]>([MIN_YEAR, lastYear]);
   const [yearMode, setYearMode] = useState<"single" | "range">("single");
   const [gameFilter, setGameFilter] = useState<GameFilter>("all");
   const [gridSize, setGridSize] = useState<GridSize>(36);
@@ -415,7 +411,7 @@ export default function ScorigamiPage({ initialClub = "ALL", variant = "single",
     const cachedHa = wantHa ? forFilter(cached(haKey), haFilteredKey) : undefined;
     if (wantHa && !cachedHa) return;
 
-    const [spanMin, spanMax] = sliderSpan(cachedYearly, gameFilter);
+    const [spanMin, spanMax] = yearBounds(cachedYearly, lastYear);
     const clubChanged = prevClubRef.current !== club;
     const gameFilterChanged = prevGameFilterRef.current !== gameFilter;
     prevClubRef.current = club;
@@ -441,14 +437,11 @@ export default function ScorigamiPage({ initialClub = "ALL", variant = "single",
       gameFilter,
       yearRange: nextRange,
     });
-  }, [cache, dataKey, haKey, haFilteredKey, baseData, filteredData, haData, haFilteredData, club, scorigamiType, gameFilter, light]);
+  }, [cache, dataKey, haKey, haFilteredKey, baseData, filteredData, haData, haFilteredData, club, scorigamiType, gameFilter, light, lastYear]);
 
   const dataYearBounds = useMemo<[number, number]>(() => {
-    if (!view || !Array.isArray(view.yearly) || view.yearly.length === 0) {
-      return [MIN_YEAR, CURRENT_YEAR];
-    }
-    return sliderSpan(view.yearly, view.gameFilter);
-  }, [view]);
+    return yearBounds(view?.yearly ?? [], lastYear);
+  }, [view, lastYear]);
 
   // Once the grid is up, warm the likely next views off the critical path:
   // All Teams (from a team page) and the other view type.
@@ -502,8 +495,8 @@ export default function ScorigamiPage({ initialClub = "ALL", variant = "single",
       const k = `${r.score1}-${r.score2}`;
       counts[k] = (counts[k] ?? 0) + Number(r.occurrences);
     }
-    return { counts, bounds: yearBounds(view.yearly) };
-  }, [view]);
+    return { counts, bounds: yearBounds(view.yearly, lastYear) };
+  }, [view, lastYear]);
   const yearsNarrowed =
     !!allTimeByScore && (rangeLo > allTimeByScore.bounds[0] || rangeHi < allTimeByScore.bounds[1]);
   const allTimeCounts = yearsNarrowed ? allTimeByScore.counts : undefined;
@@ -539,7 +532,7 @@ export default function ScorigamiPage({ initialClub = "ALL", variant = "single",
   const handleReset = () => {
     setClub(initialClub);
     setGameFilter("all");
-    setYearRange([MIN_YEAR, CURRENT_YEAR]);
+    setYearRange([MIN_YEAR, lastYear]);
     setYearMode("single");
   };
 
