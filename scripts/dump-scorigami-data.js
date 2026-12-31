@@ -1,7 +1,7 @@
 // Dump yearly scorigami data to static JSON files.
 //
 // Output layout:
-//   public/scorigami-data/manifest.json                 — index + version stamp
+//   public/scorigami-data/manifest.json                 — index
 //   public/scorigami-data/traditional/ALL.json
 //   public/scorigami-data/traditional/<CODE>.json       — per franchise
 //   public/scorigami-data/homeaway/ALL.json
@@ -123,9 +123,9 @@ function writeJson(relPath, rows, records, encodeYearly) {
     summary.push({ file: `homeaway/${code}.json`, ...writeJson(`homeaway/${code}.json`, ha, null, encodeYearly) });
   }
 
-  // Manifest — used by the frontend to check freshness and confirm files exist
+  // Index of the files above. No timestamp: output must be identical when the
+  // data is, because any change here is committed and deployed.
   const manifest = {
-    generated_at: new Date().toISOString(),
     format: 2,
     types: ["traditional", "homeaway"],
     teams: ["ALL", ...Object.keys(FRANCHISE_CODE_TO_ID_MAP)],

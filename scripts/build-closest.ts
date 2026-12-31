@@ -17,8 +17,10 @@ const CANDIDATES = Number(process.env.CANDIDATES ?? 40);
 type Candidate = { g: ApiGame; date: string; everSet: Set<string>; peak: number; runs: number; scorigami: boolean };
 
 const peakOf = (t: TimelinePoint[]) => Math.max(0, ...t.map((p) => p.p));
-// Ties (several real scorigamis in a season) go to the higher-scoring game.
-const byPeak = (a: { peak: number; runs: number }, b: { peak: number; runs: number }) => b.peak - a.peak || b.runs - a.runs;
+type Ranked = { peak: number; runs: number; g: { gamePk: number } };
+// Ties (several real scorigamis in a season) go to the higher-scoring game,
+// then by id so the order never depends on which request finished first.
+const byPeak = (a: Ranked, b: Ranked) => b.peak - a.peak || b.runs - a.runs || a.g.gamePk - b.g.gamePk;
 
 /**
  * Peak odds from the linescore alone: each inning start, plus each run of a
