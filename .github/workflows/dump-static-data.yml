@@ -1,24 +1,36 @@
 name: Dump Scorigami Static Data
 
+# Never add `schedule:` here. GitHub disables scheduled workflows in public
+# repos after 60 days without repository activity, and a disabled workflow
+# ignores every trigger, including the backend's. With no schedule this file
+# can't be disabled that way. The daily run is in dump-static-data-daily.yml.
 on:
   workflow_dispatch:
   # Backend workflow fires this immediately after its DB refresh completes —
   # way more reliable than cron-on-cron.
   repository_dispatch:
     types: [backend-completed]
-  schedule:
-    # Safety net only — runs daily in case the repository_dispatch ever fails.
-    - cron: '13 14 * * *'
+  # The daily safety net.
+  workflow_call:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   dump:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One export at a time. A run left waiting may be replaced by a newer one,
+    # which is fine because every run exports everything.
+    concurrency:
+      group: scorigami-data-export
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # The branch as it is now, not as it was when a queued run was triggered.
+          ref: ${{ github.ref }}
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -43,13 +55,25 @@ jobs:
         run: npx jiti scripts/build-closest.ts "$(TZ=America/New_York date +%Y)"
 
       - name: Commit and push if changed
+        run: bash scripts/commit-scorigami-data.sh
+
+  # The offseason has no data commits, so GitHub will eventually disable the
+  # daily workflow. The backend triggers this file every day all year, so the
+  # daily workflow is back on within a day. One turned off by hand stays off.
+  keep-daily-enabled:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Turn the daily export back on if GitHub disabled it for inactivity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: repos/${{ github.repository }}/actions/workflows/dump-static-data-daily.yml
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/scorigami-data
-          if git diff --staged --quiet; then
-            echo "No changes to commit."
-          else
-            git commit -m "chore: refresh scorigami static data [skip ci]"
-            git push
+          state=$(gh api "$WORKFLOW" --jq .state)
+          echo "Daily export is $state."
+          if [ "$state" = disabled_inactivity ]; then
+            gh api -X PUT "$WORKFLOW/enable"
+            echo "Turned it back on."
           fi
