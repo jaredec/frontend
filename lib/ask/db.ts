@@ -2,7 +2,6 @@ import { Pool, types, type QueryConfig, type QueryResultRow } from "pg";
 import { pool } from "@/lib/db";
 
 declare global {
-  // eslint-disable-next-line no-var
   var askReaderPool: Pool | undefined;
 }
 
