@@ -6,7 +6,6 @@ import { Pool } from "pg";
 
 // We need to declare this for TypeScript to understand the global type.
 declare global {
-  // eslint-disable-next-line no-var
   var devPool: Pool;
 }
 
