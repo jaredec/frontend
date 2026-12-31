@@ -2,17 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
 import { MessageCircleQuestion, X } from "lucide-react";
 
 const loadChat = () => import("@/components/ask-chat");
 const AskChat = dynamic(loadChat, { ssr: false, loading: () => <div className="flex-1" /> });
 
-const HIDDEN_ON = ["/ops"];
-
 /** Floating "Ask" button that opens Ask Scorigami in a popup panel above it. */
 export default function AskBubble() {
-  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   // The chat stays mounted after the first open so closing the panel keeps the conversation.
   const [started, setStarted] = useState(false);
@@ -47,8 +43,6 @@ export default function AskBubble() {
       vv.removeEventListener("scroll", sync);
     };
   }, [open]);
-
-  if (HIDDEN_ON.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
   const keyboardOpen = (viewport?.keyboard ?? 0) > 80;
 
