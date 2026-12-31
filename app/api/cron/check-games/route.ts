@@ -358,7 +358,7 @@ async function fetchGameSnapshot(gamePk: number): Promise<GameSnapshot> {
       cache: 'no-store',
       signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
     });
-    if (!res.ok) return empty;
+    if (!res.ok) throw new Error(`MLB returned HTTP ${res.status}`);
     const d = await res.json();
 
     let endedAt: string | null = null;
