@@ -18,14 +18,21 @@ export type ClosestGame = {
 export type ClosestData = { years: number[]; year: number; games: ClosestGame[] };
 
 const DIR = path.join(process.cwd(), "public/scorigami-data/closest");
+// How many cards components/closest-section.tsx shows.
+const FULL = 4;
 
-/** The latest season's closest calls plus every year on file, read at build time. */
+/**
+ * The latest season with enough games to fill the section, plus every year on
+ * file, read at build time. A new season takes over by itself once it has enough.
+ */
 export function closestGames(): ClosestData | null {
   try {
     const years: number[] = JSON.parse(readFileSync(path.join(DIR, "years.json"), "utf8"));
-    const year = years[0];
-    const games: ClosestGame[] = JSON.parse(readFileSync(path.join(DIR, `${year}.json`), "utf8"));
-    return { years, year, games };
+    for (const year of years) {
+      const games: ClosestGame[] = JSON.parse(readFileSync(path.join(DIR, `${year}.json`), "utf8"));
+      if (games.length >= FULL) return { years, year, games };
+    }
+    return null;
   } catch {
     return null;
   }

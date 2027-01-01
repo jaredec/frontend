@@ -485,7 +485,7 @@ export const groupStatsInput = z.object({
     .boolean()
     .optional()
     .describe(
-      "Only groups that played in the latest season in the data, e.g. ballparks still in use or franchises still playing. Don't combine with year filters when asking about the oldest.",
+      "Only groups that played in the latest season in the data (for a new season's first 30 days, also the season before), e.g. ballparks still in use or franchises still playing. Don't combine with year filters when asking about the oldest.",
     ),
   min_games: z
     .number()
@@ -515,8 +515,11 @@ export async function groupStats(input: z.infer<typeof groupStatsInput>) {
   const games = gamesSql(f, params, { everyTeam: byTeam });
   const order = input.order ?? (sortBy === "first_game" ? "lowest" : "highest");
   const dir = order === "lowest" ? "ASC" : "DESC";
+  // Played since January 1 of the latest season that is at least 30 days old. The
+  // 30 days let every team host a game first (the slowest took 21 since 1995). A
+  // plain 12 months would keep closed parks and old park names for another season.
   const active = input.still_active
-    ? ` AND max(date) >= (SELECT make_date(max(${YEAR}), 1, 1) FROM gamelogs)`
+    ? ` AND max(date) >= (SELECT date_trunc('year', max(date))::date FROM gamelogs WHERE date <= (SELECT max(date) FROM gamelogs) - 30)`
     : "";
   const rows = await readOnlyQuery<{
     grp: string | number;
@@ -570,7 +573,7 @@ export async function groupStats(input: z.infer<typeof groupStatsInput>) {
     group_by: input.group_by,
     sorted_by: `${sortBy} (${order} first)`,
     min_games: minGames,
-    ...(input.still_active && { still_active: "only groups that played in the latest season" }),
+    ...(input.still_active && { still_active: "only groups that played in the latest season, or the one before during a new season's first 30 days" }),
     groups_meeting_min_games: rows[0]?.groups ?? 0,
     groups: rows.map((r) => ({
       [input.group_by]: r.grp,
